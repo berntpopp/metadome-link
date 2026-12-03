@@ -39,7 +39,7 @@ from metadome_link.exceptions import (
 from metadome_link.mcp import metrics
 from metadome_link.mcp._sanitize import sanitize_message
 from metadome_link.mcp.next_commands import cmd, default_error_next_commands
-from metadome_link.mcp.payload import nest_payload
+from metadome_link.mcp.payload import canonical_meta_pagination, nest_payload
 from metadome_link.services.shaping import char_budget_guard
 
 logger = logging.getLogger(__name__)
@@ -367,6 +367,7 @@ _MINIMAL_META_KEYS = (
     "source",
     "data_version",
     "retrieved_at",
+    "pagination",
 )
 
 
@@ -474,6 +475,8 @@ async def run_mcp_tool(
                 "elapsed_ms": elapsed,
                 **(provenance.meta(tool_name) if success else {}),
             }
+            if (canonical_pg := canonical_meta_pagination(result)) is not None:
+                meta["pagination"] = canonical_pg
             _stamp_capabilities_version(meta)
             result["_meta"] = _shape_meta(meta, ctx.response_mode)
             metrics.record(tool_name, elapsed, ok=success)

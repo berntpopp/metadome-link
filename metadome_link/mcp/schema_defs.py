@@ -66,6 +66,11 @@ _DATA_VERSION_KEYS = (
 )
 DATA_VERSIONS = closed(dict.fromkeys(_DATA_VERSION_KEYS, STR), _DATA_VERSION_KEYS)
 
+META_PAGINATION = closed(
+    {"total_count": INT, "has_more": BOOL, "next_cursor": STR_NULL},
+    ("total_count", "has_more", "next_cursor"),
+)
+
 META = closed(
     {
         "tool": STR,
@@ -77,6 +82,7 @@ META = closed(
         "data_version": STR,
         "retrieved_at": STR,
         "capabilities_version": STR,
+        "pagination": META_PAGINATION,
         "next_commands": {"type": "array", "items": {"$ref": "#/$defs/N"}},
     },
     ("tool", "request_id", "elapsed_ms", "data_versions", "unsafe_for_clinical_use"),

@@ -1,7 +1,7 @@
 .PHONY: help install lock upgrade sync \
         format format-check lint lint-ci lint-fix lint-loc lint-readme lint-surface \
         typecheck test test-fast test-unit test-integration test-cov \
-        check ci-local precommit clean verify-deploy \
+        check lint-all ci-local precommit clean verify-deploy \
         cache-status cache-clear cache-warm dev mcp-serve \
         docker-build docker-up docker-down docker-logs docker-url info
 
@@ -71,6 +71,7 @@ test-cov: ## Run tests with coverage
 
 check: format lint ## Format and lint
 
+lint-all: format-check lint-ci lint-loc lint-readme lint-surface typecheck ## Run static checks (format, lint, typecheck)
 ci-local: format-check lint-ci lint-loc lint-readme lint-surface typecheck test-fast ## Fast local CI-equivalent checks
 
 precommit: ci-local ## Run checks expected before commit

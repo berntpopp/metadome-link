@@ -23,3 +23,14 @@ def nest_payload(tool_name: str, result: dict[str, Any]) -> None:
     if result.get("success") is not True or tool_name in OPS_TOOLS:
         return
     result["result"] = {k: result.pop(k) for k in list(result) if k not in TOP_LEVEL}
+
+
+def canonical_meta_pagination(payload: dict[str, Any]) -> dict[str, Any] | None:
+    """Mirror top-level ``pagination`` into canonical ``_meta.pagination``."""
+    pg = payload.get("pagination")
+    if not isinstance(pg, dict):
+        return None
+    total, truncated = pg.get("total"), pg.get("truncated")
+    if not isinstance(total, int) or not isinstance(truncated, bool):
+        return None
+    return {"total_count": total, "has_more": truncated, "next_cursor": None}

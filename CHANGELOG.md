@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-03
+
+### Added
+
+- Mirrored top-level `pagination` into canonical `_meta.pagination` (`total_count`, `has_more`,
+  `next_cursor`) on paged tool responses (Response-Envelope Standard v1 §5), including minimal
+  mode and output schema definitions.
+
+### Fixed
+
+- Hardened `ResultCache` for concurrent access with `threading.RLock`, explicit SQLite
+  `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK` transactions (`isolation_level=None`,
+  `busy_timeout=5000`), and deep-copied LRU returns.
+
+### Changed
+
+- Removed unused runtime dependencies (`orjson`, `async-lru`) from `pyproject.toml` and
+  `uv.lock`.
+- Updated `docker/Dockerfile` `python:3.14-slim` base image digest.
+- Updated vendored conformance checks for RFC 3339 UTC-Z provenance timestamps and Origin
+  validation (§2.5), and streamlined CI workflows (`make lint-all`, pinned `setup-uv`, security
+  job timeouts, removed redundant `docker.yml`).
+
 ## [1.0.1] - 2026-11-26
 
 ### Fixed

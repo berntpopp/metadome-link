@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "metadome-link"
-version = "1.0.1"
+version = "1.0.2"
 description = "MCP/API server wrapping the MetaDome web service for missense tolerance landscapes, Pfam domains, and meta-domain variant aggregation"
 readme = "README.md"
 license = { text = "MIT" }
@@ -35,12 +35,10 @@ dependencies = [
     "pydantic-settings>=2.15.0,<3.0.0",
     "httpx>=0.28.0,<1.0.0",
     "structlog>=24.4.0,<27.0.0",
-    "orjson>=3.12.0,<4.0.0",
     "rich>=13.0.0,<16.0.0",
     "typer>=0.27.2,<1.0.0",
     "mcp[cli]>=2.3.0,<3.0.0",
     "fastmcp>=4.2.2,<5.0.0",
-    "async-lru>=2.0.0,<3.0.0",
 ]
 
 [dependency-groups]
@@ -135,7 +133,6 @@ module = [
     "httpx.*",
     "uvicorn.*",
     "typer.*",
-    "async_lru.*",
     "respx.*",
 ]
 ignore_missing_imports = true

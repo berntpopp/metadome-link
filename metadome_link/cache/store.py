@@ -19,9 +19,11 @@ CLI entry point ``main()`` (the ``metadome-link-cache`` script) exposes
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import re
 import sqlite3
+import threading
 import time as _time_module
 from collections import OrderedDict
 from collections.abc import Callable
@@ -161,19 +163,22 @@ class ResultCache:
         self._lru: TTLCache[str, tuple[dict[str, Any], str | None]] = TTLCache(
             maxsize=_maxsize, ttl=float("inf")
         )
+        self._lock = threading.RLock()
         self._closed = False
 
         # Ensure parent directory exists
         Path(self._db_path).parent.mkdir(parents=True, exist_ok=True)
 
-        # Open SQLite connection (check_same_thread=False is safe here because
-        # ResultCache is used synchronously from a single thread/coroutine in
-        # the services layer; if multi-thread use is needed, callers must
-        # serialise externally).
-        self._conn = sqlite3.connect(self._db_path, check_same_thread=False)
+        # Open SQLite in autocommit mode so write methods own explicit
+        # BEGIN IMMEDIATE / COMMIT / ROLLBACK transactions under self._lock.
+        self._conn = sqlite3.connect(
+            self._db_path,
+            check_same_thread=False,
+            isolation_level=None,
+        )
         self._conn.execute("PRAGMA journal_mode=WAL;")
+        self._conn.execute("PRAGMA busy_timeout=5000;")
         self._conn.execute(_SCHEMA)
-        self._conn.commit()
 
     # ------------------------------------------------------------------
     # Public interface
@@ -189,56 +194,65 @@ class ResultCache:
 
         Checks the in-memory LRU first; falls back to SQLite.
         """
-        cached = self._lru.get(transcript_id)
-        if cached is not None:
-            provenance.fetched(cached[1])
-            return cached[0]
+        with self._lock:
+            cached = self._lru.get(transcript_id)
+            if cached is not None:
+                provenance.fetched(cached[1])
+                return copy.deepcopy(cached[0])
 
-        row = self._conn.execute(
-            "SELECT json, fetched_at FROM results WHERE transcript_id = ? AND data_version = ?",
-            (transcript_id, self._data_version),
-        ).fetchone()
-        if row is None:
-            return None
-        decoded = parse_json_text(row[0], field="cache_body")
-        if not isinstance(decoded, dict):
-            raise UpstreamSchemaError(
-                "MetaDome cache contains a non-object JSON value.", field="cache_body"
-            )
-        value: dict[str, Any] = decoded
-        try:
-            fetched_at: str | None = provenance.utc(row[1])
-        except ValueError:  # unreadable stamp: the envelope reports this request instead
-            fetched_at = None
-        provenance.fetched(fetched_at)
-        # Warm the LRU
-        self._lru.set(transcript_id, (value, fetched_at))
-        return value
+            row = self._conn.execute(
+                "SELECT json, fetched_at FROM results WHERE transcript_id = ? AND data_version = ?",
+                (transcript_id, self._data_version),
+            ).fetchone()
+            if row is None:
+                return None
+            decoded = parse_json_text(row[0], field="cache_body")
+            if not isinstance(decoded, dict):
+                raise UpstreamSchemaError(
+                    "MetaDome cache contains a non-object JSON value.", field="cache_body"
+                )
+            value: dict[str, Any] = decoded
+            try:
+                fetched_at: str | None = provenance.utc(row[1])
+            except ValueError:  # unreadable stamp: the envelope reports this request instead
+                fetched_at = None
+            provenance.fetched(fetched_at)
+            # Warm the LRU with an isolated copy
+            self._lru.set(transcript_id, (copy.deepcopy(value), fetched_at))
+            return value
 
     def put_result(self, transcript_id: str, landscape: dict[str, Any]) -> None:
         """Store *landscape* for *transcript_id*, replacing any existing entry."""
         fetched_at = provenance.utc()
         blob = json.dumps(landscape, ensure_ascii=False)
-        self._conn.execute(
-            """
-            INSERT INTO results (transcript_id, data_version, fetched_at, json)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT (transcript_id, data_version) DO UPDATE
-                SET fetched_at = excluded.fetched_at,
-                    json       = excluded.json
-            """,
-            (transcript_id, self._data_version, fetched_at, blob),
-        )
-        self._conn.commit()
-        self._lru.set(transcript_id, (landscape, fetched_at))
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                self._conn.execute(
+                    """
+                    INSERT INTO results (transcript_id, data_version, fetched_at, json)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT (transcript_id, data_version) DO UPDATE
+                        SET fetched_at = excluded.fetched_at,
+                            json       = excluded.json
+                    """,
+                    (transcript_id, self._data_version, fetched_at, blob),
+                )
+                self._conn.execute("COMMIT")
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK")
+                raise
+            self._lru.set(transcript_id, (copy.deepcopy(landscape), fetched_at))
 
     def cached_transcript_ids(self) -> list[str]:
         """Return all transcript ids stored for the current data_version."""
-        rows = self._conn.execute(
-            "SELECT transcript_id FROM results WHERE data_version = ? ORDER BY transcript_id",
-            (self._data_version,),
-        ).fetchall()
-        return [r[0] for r in rows]
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT transcript_id FROM results WHERE data_version = ? ORDER BY transcript_id",
+                (self._data_version,),
+            ).fetchall()
+            return [r[0] for r in rows]
 
     def stats(self) -> dict[str, Any]:
         """Return a summary of cache state.
@@ -248,35 +262,45 @@ class ResultCache:
             ``lru_size``: number of entries in the in-memory LRU.
             ``data_version``: the pinned data version string.
         """
-        row = self._conn.execute(
-            "SELECT COUNT(*) FROM results WHERE data_version = ?",
-            (self._data_version,),
-        ).fetchone()
-        on_disk: int = row[0] if row else 0
-        return {
-            "on_disk": on_disk,
-            "lru_size": self._lru.size,
-            "data_version": self._data_version,
-        }
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) FROM results WHERE data_version = ?",
+                (self._data_version,),
+            ).fetchone()
+            on_disk: int = row[0] if row else 0
+            return {
+                "on_disk": on_disk,
+                "lru_size": self._lru.size,
+                "data_version": self._data_version,
+            }
 
     def clear(self) -> int:
         """Delete all entries for the current data_version.
 
         Returns the number of deleted rows.
         """
-        cur = self._conn.execute(
-            "DELETE FROM results WHERE data_version = ?",
-            (self._data_version,),
-        )
-        self._conn.commit()
-        self._lru.clear()
-        return cur.rowcount
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                cur = self._conn.execute(
+                    "DELETE FROM results WHERE data_version = ?",
+                    (self._data_version,),
+                )
+                deleted = cur.rowcount
+                self._conn.execute("COMMIT")
+            except BaseException:
+                if self._conn.in_transaction:
+                    self._conn.execute("ROLLBACK")
+                raise
+            self._lru.clear()
+            return deleted
 
     def close(self) -> None:
         """Close the SQLite connection.  Idempotent — safe to call multiple times."""
-        if not self._closed:
-            self._conn.close()
-            self._closed = True
+        with self._lock:
+            if not self._closed:
+                self._conn.close()
+                self._closed = True
 
 
 # ---------------------------------------------------------------------------

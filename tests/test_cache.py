@@ -345,8 +345,48 @@ class TestResultCache:
         """Calling close() twice does not raise an error."""
         db = str(tmp_path / "test.sqlite")
         cache = ResultCache(db_path=db)
+        assert cache._conn.isolation_level is None
+        assert cache._conn.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
         cache.close()
         cache.close()  # should not raise
+
+    def test_lru_hit_returns_deep_copy(self, tmp_path: Path) -> None:
+        """Mutating a returned landscape does not corrupt the in-memory LRU."""
+        db = str(tmp_path / "test.sqlite")
+        cache = ResultCache(db_path=db, lru_maxsize=4)
+        try:
+            cache.put_result("ENST00000269305.9", {"positions": [{"pos": 1}]})
+            first = cache.get_result("ENST00000269305.9")
+            assert first is not None
+            first["positions"][0]["pos"] = 999
+            second = cache.get_result("ENST00000269305.9")
+            assert second == {"positions": [{"pos": 1}]}
+        finally:
+            cache.close()
+
+    def test_concurrent_multithreaded_reads_and_writes(self, tmp_path: Path) -> None:
+        """Multi-thread puts/gets/stats share one SQLite cache safely under RLock."""
+        import concurrent.futures
+        import threading
+
+        db = str(tmp_path / "concurrent.sqlite")
+        cache = ResultCache(db_path=db, data_version="v1", lru_maxsize=32)
+        barrier = threading.Barrier(8)
+
+        def worker(tid: int) -> None:
+            barrier.wait()
+            for i in range(25):
+                key = f"ENST{tid:011d}.{i % 5}"
+                cache.put_result(key, {"tid": tid, "i": i})
+                got = cache.get_result(key)
+                assert got is not None and got["tid"] == tid
+            assert cache.stats()["on_disk"] >= 1
+
+        try:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+                list(ex.map(worker, range(8)))
+        finally:
+            cache.close()
 
 
 # ---------------------------------------------------------------------------

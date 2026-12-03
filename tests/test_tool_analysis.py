@@ -241,9 +241,11 @@ async def test_find_intolerant_regions_envelope_fields(facade: Any, call_tool: A
 async def test_find_intolerant_regions_not_found(
     call_tool: Any,
     facade: Any,
+    metadome_service: Any,
     mocked_metadome: Any,
 ) -> None:
     """A transcript whose landscape is not built returns error_code=not_found."""
+    metadome_service._settings.metadome.poll_soft_deadline_s = 0.01
     # Use a transcript id not in the fixture cache; mock the upstream to report a running build
     unknown_tid = "ENST00000000001.1"
     mocked_metadome.post("/submit_visualization/").mock(

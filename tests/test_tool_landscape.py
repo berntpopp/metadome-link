@@ -167,6 +167,11 @@ async def test_get_landscape_pagination_truncates(facade: Any, call_tool: Any) -
     assert pg["returned"] == 5
     assert pg["truncated"] is True
     assert pg["next_offset"] == 5
+    assert data["_meta"]["pagination"] == {
+        "total_count": 20,
+        "has_more": True,
+        "next_cursor": None,
+    }
     # The truncated page offers a paging step on the same tool.
     steps = data["_meta"]["next_commands"]
     assert any(
@@ -192,9 +197,11 @@ async def test_get_landscape_slice_by_position_range(facade: Any, call_tool: Any
 async def test_get_landscape_processing_state(
     facade: Any,
     call_tool: Any,
+    metadome_service: Any,
     mocked_metadome: respx.MockRouter,
 ) -> None:
     """A still-building job is a first-class success:true,status='processing'."""
+    metadome_service._settings.metadome.poll_soft_deadline_s = 0.01
     # No cached result + status never reaches SUCCESS -> processing state.
     mocked_metadome.get(f"/status/GRCh38.p14/{TID}").mock(
         return_value=httpx.Response(200, json={"status": "STARTED"})
