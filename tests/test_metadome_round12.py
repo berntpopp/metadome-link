@@ -90,7 +90,7 @@ async def test_meta_domain_schema_advertises_selector_shape(facade: Any) -> None
 def test_citation_release_date_matches_current_release() -> None:
     citation = pathlib.Path("CITATION.cff").read_text()
     assert "version: 1.0.2" in citation
-    assert "date-released: '2026-11-26'" in citation
+    assert "date-released: '2026-12-03'" in citation
 
 
 def test_error_taxonomy_docs_have_one_unambiguous_upstream_row() -> None:
