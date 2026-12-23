@@ -117,6 +117,7 @@ def select_fields(payload: dict[str, Any], fields: list[str] | None) -> dict[str
 #: Truncation step size: drop a chunk of items per pass so a large over-budget
 #: payload converges in O(items / step) serialisations instead of one-by-one.
 _GUARD_TRUNCATE_STEP = 8
+_LIST_SEPARATOR = len(", ")
 
 #: A located, truncatable list: ``(dotted_label, owning_container, key)``. The
 #: container is held by reference so a slice can be written straight back.
@@ -157,19 +158,24 @@ def char_budget_guard(payload: dict[str, Any], *, max_chars: int) -> dict[str, A
     The budget is measured against ``len(json.dumps(payload))``.  If the
     payload is already within budget it is returned unchanged (no copy).
     """
-    if len(json.dumps(payload)) <= max_chars:
+    size = len(json.dumps(payload))
+    if size <= max_chars:
         return payload
 
     result: dict[str, Any] = copy.deepcopy(payload)
     dropped: dict[str, int] = {}
+    size -= len(json.dumps(result.get("dropped_summary", "")))
 
+    # ``size`` tracks the serialised payload without the summary, so a large page is
+    # not re-serialised per step; a fit is still confirmed on the real payload.
     while True:
         if dropped:
             parts = [f"{k}: {n} item(s) dropped" for k, n in sorted(dropped.items())]
             result["dropped_summary"] = (
                 "Truncated to fit response budget. " + "; ".join(parts) + "."
             )
-        if len(json.dumps(result)) <= max_chars:
+        summary = len(json.dumps(result.get("dropped_summary", "")))
+        if size + summary <= max_chars and len(json.dumps(result)) <= max_chars:
             if dropped:
                 _reconcile_pagination(result)
             return result
@@ -180,6 +186,7 @@ def char_budget_guard(payload: dict[str, Any], *, max_chars: int) -> dict[str, A
         lst = container[key]
         step = min(_GUARD_TRUNCATE_STEP, len(lst))
         container[key] = lst[: len(lst) - step]
+        size -= sum(len(json.dumps(item)) + _LIST_SEPARATOR for item in lst[len(lst) - step :])
         dropped[label] = dropped.get(label, 0) + step
 
 

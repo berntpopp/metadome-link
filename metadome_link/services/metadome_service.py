@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from metadome_link.api.models import validate_cached_landscape, validate_polled_landscape
+from metadome_link.api.models import validate_polled_landscape
 from metadome_link.constants import DATA_CURRENCY_CAVEAT, DEFAULT_PAGE_LIMIT, MAX_BATCH_POSITIONS
 from metadome_link.exceptions import (
     InvalidInputError,
@@ -21,6 +21,7 @@ from metadome_link.identifiers import (
 )
 from metadome_link.services.citation import recommended_citation
 from metadome_link.services.landscape import slice_positions, validate_landscape_range
+from metadome_link.services.landscape_cache import read_landscape, store_landscape
 from metadome_link.services.landscape_views import (
     compare_positions_view,
     find_intolerant_regions_view,
@@ -31,11 +32,7 @@ from metadome_link.services.landscape_views import (
     resolve_meta_domain_request,
 )
 from metadome_link.services.pagination import paginate
-from metadome_link.services.resolution import (
-    detect_query_type,
-    pick_canonical,
-    sort_transcripts,
-)
+from metadome_link.services.resolution import detect_query_type, pick_canonical, sort_transcripts
 from metadome_link.services.selectors import require_complete_range, require_position_xor
 from metadome_link.services.shaping import shape_record
 
@@ -246,7 +243,7 @@ class MetaDomeService:
         """
         tid = validate_transcript_id(transcript_id)
         require_complete_range(position_start, position_stop)
-        landscape = validate_cached_landscape(self._cache.get_result(tid), tid)
+        landscape = await read_landscape(self._cache, tid)
         if landscape is None:
             state, result = await self._client.poll_until_ready(
                 tid, soft_deadline_s=self._soft_deadline_s
@@ -263,7 +260,7 @@ class MetaDomeService:
                 raise poll_failure(tid, state, result)
             # state == "ready"
             landscape = validate_polled_landscape(result, tid)
-            self._cache.put_result(tid, landscape)
+            await store_landscape(self._cache, tid, landscape)
 
         validate_landscape_range(landscape, position_start, position_stop)
         if position_start is not None and position_stop is not None:
@@ -470,7 +467,7 @@ class MetaDomeService:
 
     async def _require_landscape(self, transcript_id: str) -> dict[str, Any]:
         """Return the cached landscape, or attempt one soft poll, else raise."""
-        cached = validate_cached_landscape(self._cache.get_result(transcript_id), transcript_id)
+        cached = await read_landscape(self._cache, transcript_id)
         if cached is not None:
             return cached
         state, result = await self._client.poll_until_ready(
@@ -478,7 +475,7 @@ class MetaDomeService:
         )
         if state == "ready":
             landscape = validate_polled_landscape(result, transcript_id)
-            self._cache.put_result(transcript_id, landscape)
+            await store_landscape(self._cache, transcript_id, landscape)
             return landscape
         if state in ("failed", "absent"):
             raise poll_failure(transcript_id, state, result)

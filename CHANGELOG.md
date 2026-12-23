@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-23
+
+### Fixed
+
+- Reading, copying, validating and storing a cached landscape no longer runs on the event loop.
+  For a titin-sized transcript (35,000 residues) it stalled every other request for more than a
+  second on each call.
+- Response-budget truncation no longer re-serialises the whole payload for every eight rows it
+  drops. A full 1,000-row page took about 0.4 s of CPU; the truncated result is unchanged.
+- The Unicode check on MetaDome JSON no longer scans well-formed text character by character.
+- An undecodable MetaDome response body is reported as `upstream_unavailable` instead of
+  `internal`.
+
+### Changed
+
+- Updated locked dependencies and the CodeQL action.
+
 ## [1.0.2] - 2026-12-03
 
 ### Added
