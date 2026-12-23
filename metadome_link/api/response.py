@@ -28,6 +28,13 @@ def _reject_duplicate_members(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 def _validate_unicode(value: object) -> None:
     """Reject lone UTF-16 surrogate code points in keys and values."""
     if isinstance(value, str):
+        if value.isascii():
+            return
+        try:
+            value.encode()
+            return
+        except UnicodeEncodeError:
+            pass  # holds surrogates: accept only well-formed pairs
         index = 0
         while index < len(value):
             code_point = ord(value[index])

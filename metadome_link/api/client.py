@@ -189,7 +189,7 @@ class MetaDomeClient:
                 )
             except httpx.TooManyRedirects:
                 raise DisallowedURLError() from None
-            except (httpx.TimeoutException, httpx.TransportError) as exc:
+            except httpx.RequestError as exc:  # timeout, transport, undecodable body
                 last_exc = exc
             if response is not None and response.status_code not in _RETRYABLE_STATUS:
                 return response
