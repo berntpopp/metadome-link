@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.4] - 2026-12-28
+
+### Changed
+
+- Migrate `docker/docker-compose.npm.yml` to GeneFoundry Deploy Contract Standard v1: literal
+  project name `metadome-link` (C2), fleet-wide `${GF_IMAGE:-${METADOME_LINK_IMAGE}}` image
+  reference (C3), explicit production volume name `metadome-link-npm_metadome-data` (C5), and
+  removal of the unused single-service internal network (C6).
+
 ## [1.0.3] - 2026-12-23
 
 ### Fixed

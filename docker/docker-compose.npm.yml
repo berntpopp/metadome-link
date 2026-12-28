@@ -7,13 +7,14 @@
 # gtex-link / mgi-link fleet pattern.
 #
 #   docker compose -f docker/docker-compose.npm.yml --env-file .env.docker up -d
-name: metadome-link-npm
+name: metadome-link
 
 services:
   metadome_link:
-    # Deploy pulls the released, attested image; it never builds from source.
-    # Pin a digest, not a tag: there is no `latest`, and only a digest is immutable.
-    image: ${METADOME_LINK_IMAGE:?Set METADOME_LINK_IMAGE to ghcr.io/berntpopp/metadome-link@sha256:<digest>}
+    # C3: one fleet-wide image variable; METADOME_LINK_IMAGE stays a fallback for one release.
+    # No `:?` in the fallback (Compose evaluates a nested `:?` even when GF_IMAGE is set);
+    # with neither set the image is empty and every Compose command fails.
+    image: ${GF_IMAGE:-${METADOME_LINK_IMAGE}}
     pull_policy: missing
     container_name: metadome-link-npm
     # NO published host ports — NPM handles all routing via the container name.
@@ -51,8 +52,9 @@ services:
     volumes:
       # Persist the SQLite result cache across container restarts.
       - metadome-data:/data
+    # Only the external proxy network (C6): a single-service project network would
+    # consume a Docker address pool for nothing.
     networks:
-      - metadome_link_internal_net
       - npm_proxy_network
     deploy:
       resources:
@@ -78,12 +80,11 @@ services:
 
 volumes:
   metadome-data:
+    # C5: pinned to the exact production volume name so the SQLite result cache survives.
+    name: metadome-link-npm_metadome-data
     driver: local
 
 networks:
-  metadome_link_internal_net:
-    driver: bridge
-    name: metadome_link_internal_net
   npm_proxy_network:
     external: true
     name: ${NPM_SHARED_NETWORK_NAME:-npm_default}
